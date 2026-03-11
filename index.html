@@ -1,0 +1,581 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>RTU-1 Mobile</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/4.3.7/mqtt.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@300;400;500;700&display=swap');
+
+    :root {
+      --bg: #020617;
+      --card: #0f172a;
+      --card2: #1a2235;
+      --border: #1e293b;
+      --accent: #0ea5e9;
+      --green: #22c55e;
+      --orange: #f97316;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --text: #e2e8f0;
+      --muted: #64748b;
+      --cool: #38bdf8;
+      --heat: #fb923c;
+      --fan: #4ade80;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+    body {
+      background: var(--bg);
+      font-family: 'DM Sans', sans-serif;
+      color: var(--text);
+      min-height: 100vh;
+      padding-bottom: 3rem;
+    }
+
+    /* HEADER */
+    .header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 0.875rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+    .header-left { display: flex; flex-direction: column; gap: 2px; }
+    .header-title { font-size: 0.9rem; font-weight: 700; letter-spacing: 0.04em; }
+    .header-status { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; display: flex; align-items: center; gap: 5px; }
+    .header-status .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+    .header-status.online .dot { background: var(--green); box-shadow: 0 0 6px var(--green); }
+    .header-status.online { color: var(--green); }
+    .header-status.offline { color: var(--red); }
+    .header-status.offline .dot { background: var(--red); }
+
+    .header-right { display: flex; align-items: center; gap: 0.5rem; }
+    .override-btn {
+      font-size: 0.6rem; font-weight: 700; letter-spacing: 0.08em;
+      text-transform: uppercase; padding: 5px 10px;
+      border-radius: 20px; border: 1px solid var(--border);
+      background: var(--card2); color: var(--text); cursor: pointer;
+    }
+    .override-btn.comfort { background: rgba(14,165,233,0.15); border-color: var(--accent); color: var(--accent); }
+    .override-btn.setback { background: rgba(245,158,11,0.15); border-color: var(--amber); color: var(--amber); }
+
+    /* HERO TEMP */
+    .hero {
+      background: linear-gradient(135deg, var(--card), var(--bg));
+      border-bottom: 1px solid var(--border);
+      padding: 1.5rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .hero-temp {
+      font-family: 'DM Mono', monospace;
+      font-size: 5rem;
+      font-weight: 500;
+      line-height: 1;
+    }
+    .hero-temp .unit { font-size: 1.5rem; color: var(--muted); }
+    .hero-label { font-size: 0.6rem; font-weight: 700; letter-spacing: 0.15em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.35rem; }
+
+    .hero-right { display: flex; flex-direction: column; gap: 0.75rem; align-items: flex-end; }
+    .hero-stat { text-align: right; }
+    .hero-stat-val { font-family: 'DM Mono', monospace; font-size: 1.5rem; font-weight: 500; }
+    .hero-stat-val.cool { color: var(--cool); }
+    .hero-stat-val.heat { color: var(--heat); }
+
+    /* MODE BAR */
+    .mode-bar {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.75rem 1.25rem;
+      border-bottom: 1px solid var(--border);
+      background: var(--card);
+    }
+    .mode-icon {
+      display: flex; align-items: center; gap: 5px;
+      font-size: 0.65rem; font-weight: 700;
+      letter-spacing: 0.08em; text-transform: uppercase;
+      padding: 5px 10px; border-radius: 20px;
+      background: var(--card2); color: var(--muted);
+      border: 1px solid var(--border);
+      transition: all 0.3s;
+    }
+    .mode-icon .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+    .mode-icon.active-fan { background: rgba(74,222,128,0.1); color: var(--fan); border-color: rgba(74,222,128,0.3); }
+    .mode-icon.active-fan .dot { background: var(--fan); box-shadow: 0 0 5px var(--fan); }
+    .mode-icon.active-cool { background: rgba(56,189,248,0.1); color: var(--cool); border-color: rgba(56,189,248,0.3); }
+    .mode-icon.active-cool .dot { background: var(--cool); box-shadow: 0 0 5px var(--cool); }
+    .mode-icon.active-heat { background: rgba(251,146,60,0.1); color: var(--heat); border-color: rgba(251,146,60,0.3); }
+    .mode-icon.active-heat .dot { background: var(--heat); box-shadow: 0 0 5px var(--heat); }
+
+    .occ-pill {
+      margin-left: auto;
+      font-size: 0.6rem; font-weight: 700; letter-spacing: 0.1em;
+      text-transform: uppercase; padding: 4px 10px; border-radius: 20px;
+    }
+    .occ-pill.occ { background: rgba(34,197,94,0.15); color: var(--green); }
+    .occ-pill.unocc { background: rgba(245,158,11,0.1); color: var(--amber); }
+
+    /* SETBACK BANNER */
+    .setback-banner {
+      background: rgba(245,158,11,0.08);
+      border-bottom: 1px solid rgba(245,158,11,0.2);
+      padding: 0.6rem 1.25rem;
+      font-size: 0.65rem; font-weight: 700;
+      letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--amber); text-align: center;
+      display: none;
+    }
+    .setback-banner.show { display: block; }
+
+    /* SECTIONS */
+    .section { padding: 1rem 1.25rem; border-bottom: 1px solid var(--border); }
+    .section-title {
+      font-size: 0.6rem; font-weight: 700; letter-spacing: 0.15em;
+      text-transform: uppercase; color: var(--muted); margin-bottom: 0.75rem;
+      display: flex; align-items: center; justify-content: space-between;
+    }
+
+    /* SETPOINTS */
+    .sp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+    .sp-box { background: var(--card2); border-radius: 12px; padding: 0.875rem; }
+    .sp-label { font-size: 0.55rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 0.5rem; }
+    .sp-label.cool { color: var(--cool); }
+    .sp-label.heat { color: var(--heat); }
+    .sp-label.cool-dim { color: #1e6a8a; }
+    .sp-label.heat-dim { color: #7a3a20; }
+    .sp-control { display: flex; align-items: center; justify-content: space-between; }
+    .sp-btn { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 1.1rem; display: flex; align-items: center; justify-content: center; cursor: pointer; user-select: none; }
+    .sp-btn:active { background: var(--border); }
+    .sp-val { font-family: 'DM Mono', monospace; font-size: 1.5rem; font-weight: 500; }
+    .sp-unit { font-size: 0.7rem; color: var(--muted); }
+
+    /* IAQ */
+    .iaq-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+    .iaq-box { background: var(--card2); border-radius: 12px; padding: 0.875rem; text-align: center; }
+    .iaq-label { font-size: 0.55rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin-bottom: 0.4rem; }
+    .iaq-val { font-family: 'DM Mono', monospace; font-size: 1.5rem; font-weight: 500; color: var(--green); }
+
+    /* DAMPER */
+    .damper-bar-wrap { height: 8px; background: #0f1a2e; border-radius: 4px; overflow: hidden; margin-top: 0.5rem; border: 1px solid var(--border); }
+    .damper-bar-fill { height: 100%; background: var(--green); border-radius: 4px; transition: width 1s; box-shadow: 0 0 8px var(--green); width: 0%; }
+
+    /* SCHEDULE */
+    .toggle-wrap { position: relative; display: inline-block; width: 36px; height: 20px; flex-shrink: 0; }
+    .toggle-wrap input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .toggle-track { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background: var(--border); border-radius: 20px; transition: 0.2s; }
+    .toggle-thumb { position: absolute; height: 14px; width: 14px; left: 3px; bottom: 3px; background: var(--muted); border-radius: 50%; transition: 0.2s; }
+    input:checked ~ .toggle-track { background: var(--green); }
+    input:checked ~ .toggle-track .toggle-thumb { transform: translateX(16px); background: #fff; }
+
+    .sched-rows { display: flex; flex-direction: column; gap: 0.4rem; margin-top: 0.75rem; }
+    .day-row { background: var(--card2); border-radius: 10px; padding: 0.6rem 0.75rem; display: flex; align-items: center; gap: 0.5rem; }
+    .day-label { font-size: 0.65rem; font-weight: 700; text-transform: uppercase; color: var(--muted); width: 28px; flex-shrink: 0; }
+    .day-times { display: flex; align-items: center; gap: 0.4rem; flex: 1; justify-content: flex-end; }
+    .time-input { background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 6px; padding: 4px 6px; font-size: 0.7rem; font-family: 'DM Mono', monospace; width: 74px; text-align: center; }
+    .time-sep { color: var(--muted); font-size: 0.7rem; }
+    .day-row.day-disabled .day-times { opacity: 0.3; pointer-events: none; }
+
+    .save-btn { width: 100%; margin-top: 0.875rem; padding: 0.875rem; background: var(--accent); color: #000; border: none; border-radius: 10px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; }
+    .save-btn:active { opacity: 0.8; }
+    .saved-msg { text-align: center; font-size: 0.65rem; color: var(--green); margin-top: 0.5rem; display: none; }
+
+    /* RELAY GRID */
+    .relay-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; }
+    .relay-block { background: var(--card2); border-radius: 10px; padding: 0.6rem; text-align: center; border: 1px solid var(--border); }
+    .relay-name { font-size: 0.5rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-bottom: 0.35rem; }
+    .relay-leds { display: flex; gap: 4px; justify-content: center; }
+    .led { width: 7px; height: 7px; border-radius: 50%; background: #1e293b; transition: background 0.2s; }
+
+    /* RESET BTN */
+    .reset-btn { width: 100%; padding: 0.75rem; background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: var(--red); border-radius: 10px; font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; margin-top: 1rem; }
+    .reset-btn:active { background: rgba(239,68,68,0.2); }
+
+    @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+    .fan-spin { animation: spin 2s linear infinite; }
+  </style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+  <div class="header-left">
+    <div class="header-title">RTU-1 Command Center</div>
+    <div class="header-status offline" id="conn-status">
+      <div class="dot"></div><span id="conn-label">OFFLINE</span>
+    </div>
+  </div>
+  <div class="header-right">
+    <button class="override-btn" id="override-btn" onclick="cycleOverride()">SCHEDULE AUTO</button>
+  </div>
+</div>
+
+<!-- SETBACK BANNER -->
+<div class="setback-banner" id="setback-banner">🌙 Energy Setback Active</div>
+
+<!-- HERO TEMP -->
+<div class="hero">
+  <div>
+    <div class="hero-label">Space Temp</div>
+    <div class="hero-temp"><span id="space-temp">--.-</span><span class="unit">°F</span></div>
+  </div>
+  <div class="hero-right">
+    <div class="hero-stat">
+      <div class="hero-label">Cool SP</div>
+      <div class="hero-stat-val cool"><span id="active-cool">--</span>°</div>
+    </div>
+    <div class="hero-stat">
+      <div class="hero-label">Heat SP</div>
+      <div class="hero-stat-val heat"><span id="active-heat">--</span>°</div>
+    </div>
+    <div class="hero-stat">
+      <div class="hero-label">Humidity</div>
+      <div class="hero-stat-val" style="color:var(--accent);font-size:1.1rem"><span id="hum-val">--</span>%</div>
+    </div>
+  </div>
+</div>
+
+<!-- MODE BAR -->
+<div class="mode-bar">
+  <div class="mode-icon" id="mi-fan"><div class="dot"></div><span id="fan-txt">FAN</span></div>
+  <div class="mode-icon" id="mi-cool"><div class="dot"></div>COOL</div>
+  <div class="mode-icon" id="mi-heat"><div class="dot"></div>HEAT</div>
+  <div class="occ-pill unocc" id="occ-pill">--</div>
+</div>
+
+<!-- SETPOINTS -->
+<div class="section">
+  <div class="section-title">🌞 Occupied Setpoints</div>
+  <div class="sp-grid">
+    <div class="sp-box">
+      <div class="sp-label cool">Cool Target</div>
+      <div class="sp-control">
+        <div class="sp-btn" onclick="adjustSP('sp_cool_occ','sp-cool-occ',-1,60,85)">−</div>
+        <div><span class="sp-val" id="sp-cool-occ">--</span><span class="sp-unit">°</span></div>
+        <div class="sp-btn" onclick="adjustSP('sp_cool_occ','sp-cool-occ',1,60,85)">+</div>
+      </div>
+    </div>
+    <div class="sp-box">
+      <div class="sp-label heat">Heat Target</div>
+      <div class="sp-control">
+        <div class="sp-btn" onclick="adjustSP('sp_heat_occ','sp-heat-occ',-1,55,75)">−</div>
+        <div><span class="sp-val" id="sp-heat-occ">--</span><span class="sp-unit">°</span></div>
+        <div class="sp-btn" onclick="adjustSP('sp_heat_occ','sp-heat-occ',1,55,75)">+</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="section">
+  <div class="section-title">🌙 Unoccupied Setpoints</div>
+  <div class="sp-grid">
+    <div class="sp-box" style="opacity:0.7">
+      <div class="sp-label cool-dim">Setup Cool</div>
+      <div class="sp-control">
+        <div class="sp-btn" onclick="adjustSP('sp_cool_unocc','sp-cool-unocc',-1,40,110)">−</div>
+        <div><span class="sp-val" id="sp-cool-unocc">--</span><span class="sp-unit">°</span></div>
+        <div class="sp-btn" onclick="adjustSP('sp_cool_unocc','sp-cool-unocc',1,40,110)">+</div>
+      </div>
+    </div>
+    <div class="sp-box" style="opacity:0.7">
+      <div class="sp-label heat-dim">Setback Heat</div>
+      <div class="sp-control">
+        <div class="sp-btn" onclick="adjustSP('sp_heat_unocc','sp-heat-unocc',-1,35,75)">−</div>
+        <div><span class="sp-val" id="sp-heat-unocc">--</span><span class="sp-unit">°</span></div>
+        <div class="sp-btn" onclick="adjustSP('sp_heat_unocc','sp-heat-unocc',1,35,75)">+</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- IAQ -->
+<div class="section">
+  <div class="section-title">
+    <span>🌿 IAQ / Damper</span>
+    <span id="damper-pct" style="color:var(--green);font-family:'DM Mono',monospace">0%</span>
+  </div>
+  <div class="iaq-grid">
+    <div class="iaq-box">
+      <div class="iaq-label">CO₂ (PPM)</div>
+      <div class="iaq-val" id="co2-val">---</div>
+    </div>
+    <div class="iaq-box">
+      <div class="iaq-label">DCV Status</div>
+      <div class="iaq-val" id="dcv-status" style="font-size:0.85rem;padding-top:0.3rem">IDLE</div>
+    </div>
+  </div>
+  <div class="damper-bar-wrap">
+    <div class="damper-bar-fill" id="damper-bar"></div>
+  </div>
+</div>
+
+<!-- RELAY STATUS -->
+<div class="section">
+  <div class="section-title">Relay Status</div>
+  <div class="relay-grid" id="relay-grid"></div>
+</div>
+
+<!-- SCHEDULE -->
+<div class="section">
+  <div class="section-title">
+    <span>📅 Schedule</span>
+    <label class="toggle-wrap">
+      <input type="checkbox" id="sched-master" checked onchange="toggleMaster()">
+      <div class="toggle-track"><div class="toggle-thumb"></div></div>
+    </label>
+  </div>
+  <div class="sched-rows" id="sched-rows"></div>
+  <button class="save-btn" onclick="saveSchedule()">SAVE SCHEDULE</button>
+  <div class="saved-msg" id="saved-msg">✓ Schedule saved</div>
+</div>
+
+<!-- RESET -->
+<div style="padding:0 1.25rem 1rem">
+  <button class="reset-btn" onclick="resetAlarms()">⚠ Reset Alarms</button>
+</div>
+
+<script>
+  const BROKER = 'ws://10.1.10.165:9001';
+  const UNIT   = 'rtu1';
+  const DAYS   = ['mon','tue','wed','thu','fri','sat','sun'];
+  const DLBLS  = ['MON','TUE','WED','THU','FRI','SAT','SUN'];
+  const RELAY_NAMES = ['Fan (G)','Cool 1','Heat 1','Cool 2','Heat 2','Aux 6','Aux 7','Aux 8'];
+
+  const UI = {
+    occ: null, overrideVal: '-1',
+    spCoolOcc: null, spHeatOcc: null,
+    spCoolUnocc: null, spHeatUnocc: null,
+    cmd: { g:0, y1:0, y2:0, w1:0, w2:0 }
+  };
+
+  let client;
+
+  // ── RELAY GRID ───────────────────────────────────────────────
+  const rg = document.getElementById('relay-grid');
+  for (let i = 1; i <= 8; i++) {
+    rg.innerHTML += `
+      <div class="relay-block">
+        <div class="relay-name">${RELAY_NAMES[i-1]}</div>
+        <div class="relay-leds">
+          <div class="led" id="cmd-led-${i}" title="CMD"></div>
+          <div class="led" id="state-led-${i}" title="State"></div>
+        </div>
+      </div>`;
+  }
+
+  // ── SCHEDULE UI ──────────────────────────────────────────────
+  const sr = document.getElementById('sched-rows');
+  DAYS.forEach((day, i) => {
+    sr.innerHTML += `
+      <div class="day-row" id="dayrow-${day}">
+        <span class="day-label">${DLBLS[i]}</span>
+        <label class="toggle-wrap">
+          <input type="checkbox" id="sched-${day}-enabled" checked onchange="toggleDay('${day}')">
+          <div class="toggle-track"><div class="toggle-thumb"></div></div>
+        </label>
+        <div class="day-times">
+          <input type="time" class="time-input" id="sched-${day}-start" value="08:00">
+          <span class="time-sep">→</span>
+          <input type="time" class="time-input" id="sched-${day}-end" value="17:00">
+        </div>
+      </div>`;
+  });
+
+  function toggleDay(day) {
+    const en = document.getElementById(`sched-${day}-enabled`).checked;
+    const row = document.getElementById(`dayrow-${day}`);
+    row.className = 'day-row' + (en ? '' : ' day-disabled');
+  }
+
+  function toggleMaster() {
+    const en = document.getElementById('sched-master').checked;
+    if (client && client.connected)
+      client.publish(`bas/${UNIT}/sched/enabled`, en ? '1' : '0', { retain: true });
+  }
+
+  function saveSchedule() {
+    if (!client || !client.connected) return;
+    DAYS.forEach(day => {
+      const en    = document.getElementById(`sched-${day}-enabled`).checked;
+      const start = document.getElementById(`sched-${day}-start`).value;
+      const end   = document.getElementById(`sched-${day}-end`).value;
+      client.publish(`bas/${UNIT}/sched/${day}/enabled`, en ? '1' : '0', { retain: true });
+      client.publish(`bas/${UNIT}/sched/${day}/start`, start, { retain: true });
+      client.publish(`bas/${UNIT}/sched/${day}/end`, end, { retain: true });
+    });
+    client.publish(`bas/${UNIT}/sched/apply_now`, '1');
+    const msg = document.getElementById('saved-msg');
+    msg.style.display = 'block';
+    setTimeout(() => msg.style.display = 'none', 3000);
+  }
+
+  // ── SETPOINTS ────────────────────────────────────────────────
+  function adjustSP(topicKey, elId, delta, min, max) {
+    const el = document.getElementById(elId);
+    let cur = parseFloat(el.innerText);
+    if (isNaN(cur)) return;
+    let next = Math.min(max, Math.max(min, cur + delta));
+    if (client && client.connected)
+      client.publish(`bas/${UNIT}/${topicKey}`, String(next), { retain: true });
+  }
+
+  // ── OVERRIDE CYCLE ───────────────────────────────────────────
+  function cycleOverride() {
+    if (!client || !client.connected) return;
+    let next;
+    if (UI.overrideVal === '-1') next = '1';
+    else if (UI.overrideVal === '1') next = '0';
+    else next = '-1';
+    client.publish(`bas/${UNIT}/occ_override`, next, { retain: true });
+  }
+
+  function updateOverrideBtn(val) {
+    UI.overrideVal = val;
+    const btn = document.getElementById('override-btn');
+    if (val === '1') {
+      btn.innerText = 'Hold Comfort'; btn.className = 'override-btn comfort';
+    } else if (val === '0') {
+      btn.innerText = 'Hold Setback'; btn.className = 'override-btn setback';
+    } else {
+      btn.innerText = 'Schedule Auto'; btn.className = 'override-btn';
+    }
+  }
+
+  // ── EFFECTIVE SETPOINTS ──────────────────────────────────────
+  function updateActiveTargets() {
+    const c = (UI.occ === 1) ? UI.spCoolOcc : UI.spCoolUnocc;
+    const h = (UI.occ === 1) ? UI.spHeatOcc : UI.spHeatUnocc;
+    const el = (id, v) => { const e = document.getElementById(id); if(e && v!=null) e.innerText = Math.round(v); };
+    el('active-cool', c); el('active-heat', h);
+  }
+
+  // ── MECHANICAL MODE ──────────────────────────────────────────
+  function updateMode() {
+    const g = UI.cmd.g;
+    const cool = UI.cmd.y1 || UI.cmd.y2;
+    const heat = UI.cmd.w1 || UI.cmd.w2;
+
+    const fan  = document.getElementById('mi-fan');
+    const ci   = document.getElementById('mi-cool');
+    const hi   = document.getElementById('mi-heat');
+    const ftxt = document.getElementById('fan-txt');
+
+    fan.className  = 'mode-icon' + (g ? ' active-fan' : '');
+    ci.className   = 'mode-icon' + (cool ? ' active-cool' : '');
+    hi.className   = 'mode-icon' + (heat ? ' active-heat' : '');
+    if (ftxt) ftxt.innerText = g ? 'FAN ↻' : 'FAN';
+  }
+
+  // ── RESET ────────────────────────────────────────────────────
+  function resetAlarms() {
+    if (client && client.connected) client.publish('bas/fault/reset', '1');
+  }
+
+  // ── MQTT ─────────────────────────────────────────────────────
+  function set(id, v) { const e = document.getElementById(id); if(e) e.innerText = v; }
+
+  client = mqtt.connect(BROKER, { reconnectPeriod: 3000, connectTimeout: 5000 });
+
+  client.on('connect', () => {
+    const cs = document.getElementById('conn-status');
+    cs.className = 'header-status online';
+    document.getElementById('conn-label').innerText = 'ONLINE';
+    client.subscribe([`bas/${UNIT}/#`, 'bas/relay/#']);
+  });
+
+  client.on('offline', () => {
+    const cs = document.getElementById('conn-status');
+    cs.className = 'header-status offline';
+    document.getElementById('conn-label').innerText = 'OFFLINE';
+  });
+
+  client.on('message', (topic, message) => {
+    const val = message.toString();
+
+    if (topic === `bas/${UNIT}/space_temp`) set('space-temp', parseFloat(val).toFixed(1));
+    if (topic === `bas/${UNIT}/rh_pct`)    set('hum-val', parseFloat(val).toFixed(1));
+    if (topic === `bas/${UNIT}/co2_ppm`)   set('co2-val', val);
+
+    if (topic === `bas/${UNIT}/occ`) {
+      UI.occ = parseInt(val);
+      const pill = document.getElementById('occ-pill');
+      if (UI.occ === 1) { pill.innerText = 'OCC'; pill.className = 'occ-pill occ'; }
+      else { pill.innerText = 'UNOCC'; pill.className = 'occ-pill unocc'; }
+      document.getElementById('setback-banner').className = 'setback-banner' + (UI.occ !== 1 ? ' show' : '');
+      updateActiveTargets();
+    }
+
+    if (topic === `bas/${UNIT}/occ_override`) updateOverrideBtn(val);
+
+    if (topic === `bas/${UNIT}/sp_cool_occ`)   { UI.spCoolOcc   = parseFloat(val); set('sp-cool-occ', val); updateActiveTargets(); }
+    if (topic === `bas/${UNIT}/sp_heat_occ`)   { UI.spHeatOcc   = parseFloat(val); set('sp-heat-occ', val); updateActiveTargets(); }
+    if (topic === `bas/${UNIT}/sp_cool_unocc`) { UI.spCoolUnocc = parseFloat(val); set('sp-cool-unocc', val); updateActiveTargets(); }
+    if (topic === `bas/${UNIT}/sp_heat_unocc`) { UI.spHeatUnocc = parseFloat(val); set('sp-heat-unocc', val); updateActiveTargets(); }
+
+    if (topic === `bas/${UNIT}/state/oa_pct_effective`) {
+      const pct = parseFloat(val);
+      const bar = document.getElementById('damper-bar');
+      if (bar) bar.style.width = pct + '%';
+      set('damper-pct', Math.round(pct) + '%');
+    }
+
+    if (topic === `bas/${UNIT}/state/logic_meta`) {
+      try {
+        const m = JSON.parse(val);
+        set('dcv-status', m.finalDamper > 0 ? 'DCV ACTIVE' : 'IDLE');
+      } catch(e) {}
+    }
+
+    if (topic === `bas/${UNIT}/sched/enabled`) {
+      const mt = document.getElementById('sched-master');
+      if (mt) mt.checked = (val === '1');
+    }
+    const sm = topic.match(new RegExp(`^bas/${UNIT}/sched/(mon|tue|wed|thu|fri|sat|sun)/(enabled|start|end)$`));
+    if (sm) {
+      const [, day, type] = sm;
+      const el = document.getElementById(`sched-${day}-${type}`);
+      if (el) {
+        if (type === 'enabled') { el.checked = (val === '1'); toggleDay(day); }
+        else el.value = val;
+      }
+    }
+
+    // Relay CMD (bas/relay/N/cmd — office version uses this topic)
+    const rCmd = topic.match(/^bas\/relay\/(\d)\/cmd/);
+    if (rCmd) {
+      const id = rCmd[1]; const active = (val === '1');
+      if (id==='1') UI.cmd.g  = active?1:0;
+      if (id==='2') UI.cmd.y1 = active?1:0;
+      if (id==='3') UI.cmd.w1 = active?1:0;
+      if (id==='4') UI.cmd.y2 = active?1:0;
+      if (id==='5') UI.cmd.w2 = active?1:0;
+      const dot = document.getElementById(`cmd-led-${id}`);
+      if (dot) dot.style.background = active ? '#0ea5e9' : '#1e293b';
+      updateMode();
+    }
+
+    // Relay STATE
+    const rSt = topic.match(new RegExp(`^bas/${UNIT}/relay/(\\d)/state`));
+    if (rSt) {
+      const id = rSt[1]; const active = (val === '1');
+      if (id==='1') UI.cmd.g  = active?1:0;
+      if (id==='2') UI.cmd.y1 = active?1:0;
+      if (id==='3') UI.cmd.w1 = active?1:0;
+      if (id==='4') UI.cmd.y2 = active?1:0;
+      if (id==='5') UI.cmd.w2 = active?1:0;
+      const led = document.getElementById(`state-led-${id}`);
+      if (led) led.style.background = active ? '#22c55e' : '#1e293b';
+      updateMode();
+    }
+  });
+</script>
+</body>
+</html>
